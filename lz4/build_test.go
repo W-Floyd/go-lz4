@@ -144,6 +144,17 @@ func TestCompareBuild(t *testing.T) {
 	t.Run("chain", func(t *testing.T) { lz4test.Compare(t, chains, lz4test.ChainGroups) })
 }
 
+func TestGoldenBuild(t *testing.T) {
+	blocks, dicts, chains := compressorsBuild()
+	slow := func(c lz4test.Compressor) bool {
+		return c.Args[2] == "hc" && c.Args[5] != "1" && c.Args[5] != "9" && c.Args[5] != "10" ||
+			c.Args[1] == "0" && c.Args[0] != "10" && c.Args[0] != "17"
+	}
+	lz4test.Golden(t, slices.DeleteFunc(blocks, slow), lz4test.GoldenInputs(), "testdata/build.txt", *update)
+	lz4test.Golden(t, slices.DeleteFunc(dicts, slow), lz4test.GoldenDicts(), "testdata/build-dict.txt", *update)
+	lz4test.Golden(t, slices.DeleteFunc(chains, slow), lz4test.GoldenChains(), "testdata/build-chain.txt", *update)
+}
+
 // Decoders need not know how the library was built.
 func TestBuildDecompress(t *testing.T) {
 	inputs := lz4test.GoldenInputs()
