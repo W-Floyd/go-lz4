@@ -74,4 +74,41 @@ const (
 type Version struct {
 	Release Release
 	Machine Machine
+
+	// These are what the library was built with, if not with its defaults. They change
+	// the output, which no decoder needs to know. SPEC-BUILD.md has the details.
+
+	// MemoryUsage is LZ4_MEMORY_USAGE, 3 to 31: the binary logarithm of the size of
+	// the fast compressor's table. 0 is the default, 14.
+	MemoryUsage int
+	// MaxDistance is LZ4_DISTANCE_MAX, up to 65535, for v1.9.0 and later. Older releases
+	// do not have it, and it is ignored. 0 is the default, 65535, and any negative
+	// number is a distance of 0, that is, no matches.
+	MaxDistance int
+}
+
+func (v Version) memoryUsage() int {
+	switch {
+	case v.MemoryUsage == 0:
+		return 14
+	case v.MemoryUsage < 3 || v.MemoryUsage > 31:
+		panic("lz4: MemoryUsage out of range")
+	}
+	return v.MemoryUsage
+}
+
+func (v Version) maxDistance() int {
+	switch {
+	case v.MaxDistance > maxDistance:
+		panic("lz4: MaxDistance out of range")
+	case v.MaxDistance == 0 || v.Release.orLatest() < V1_9_0:
+		return maxDistance
+	}
+	return max(v.MaxDistance, 0)
+}
+
+// loose says if the release does not keep to MaxDistance everywhere.
+func (v Version) loose() bool {
+	r := v.Release.orLatest()
+	return r >= V1_9_0 && r < V1_9_2 && v.maxDistance() < maxDistance
 }

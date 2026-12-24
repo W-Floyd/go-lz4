@@ -28,7 +28,7 @@ func CompressLinuxOldHC(dst, src []byte, machine Machine) []byte {
 	}
 	f := finders.Get().(*finder)
 	defer finders.Put(f)
-	f.prepare(src, Version{R116, machine}, settings{tries: 256})
+	f.prepare(src, Version{Release: R116, Machine: machine}, settings{tries: 256})
 	defer f.done()
 	f.fault = 8
 	if machine == LittleEndian32 {

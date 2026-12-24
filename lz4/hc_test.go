@@ -40,7 +40,7 @@ func compressorsHC(machine Machine) (all []lz4test.Compressor) {
 			all = append(all, lz4test.Compressor{
 				Name: r.release.tag() + "-" + name + strconv.Itoa(level),
 				Compress: func(dst, src []byte) []byte {
-					return Version{r.release, machine}.CompressHC(dst, src, level)
+					return Version{Release: r.release, Machine: machine}.CompressHC(dst, src, level)
 				},
 				Program: program,
 				Args:    []string{r.release.tag(), "default", strconv.Itoa(level)},

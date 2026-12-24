@@ -40,6 +40,8 @@ type finder struct {
 	forcedBack int
 	fault      int       // the bytes that Linux 3.11 compares at once, or 0
 	dict       *StreamHC // that is referred to
+	far        int       // the largest distance
+	loose      bool      // "v1.9.0 and v1.9.1" of SPEC-BUILD.md
 
 	cells [windowSize + 4]cell
 	path  []match
@@ -60,6 +62,8 @@ func (f *finder) prepare(buf []byte, v Version, set settings) {
 	f.speed = false
 	f.fault = 0
 	f.dict = nil
+	f.far = v.maxDistance()
+	f.loose = v.loose()
 	f.bigEndian = v.Machine == BigEndian64
 }
 
@@ -89,6 +93,9 @@ func (f *finder) enter(p int) {
 		if *head == 0 || d > maxDistance {
 			d = maxDistance
 		}
+		if f.loose {
+			d = min(d, f.far)
+		}
 		if x <= f.forced {
 			d = f.forcedBack
 		}
@@ -101,13 +108,26 @@ func (f *finder) enter(p int) {
 // find looks for a match longer than best that covers p and starts at floor or
 // later. Without one its result has length 0.
 func (f *finder) find(p, floor, best int) (found match) {
-	f.enter(p)
 	buf := f.buf
-	low := max(f.low, p-maxDistance)
+	low := max(f.low, p-f.far)
+	newest := -1
+	if f.loose {
+		if p < f.low+maxHistory {
+			low = f.low
+		}
+		if f.next <= p {
+			f.enter(p - 1)
+			newest = int(f.head[f.hash(load32(buf, p))]) - 1
+		}
+	}
+	f.enter(p)
 	first := load32(buf, p)
 	run := -1 // the length of the run of one byte at p, once it is known
 	at := 0   // the chain in use is that of the candidate plus this
 	q := p - f.back(p)
+	if f.loose {
+		q = newest
+	}
 	tries := f.tries
 	if floor == p && f.release < R124 && p-q <= 4 {
 		tries++
@@ -167,6 +187,9 @@ func (f *finder) find(p, floor, best int) (found match) {
 			if f.release < V1_9_2 {
 				first = max(first, f.piece)
 			}
+			if f.loose {
+				first = max(first, p-f.far)
+			}
 			for q-before > first && buf[q-before-1] == buf[p] {
 				before++
 			}
@@ -184,6 +207,9 @@ func (f *finder) find(p, floor, best int) (found match) {
 			}
 			if floor == p && f.release >= V1_8_2 {
 				if length := min(run, before+after); length > best {
+					if p-q > f.far {
+						return found
+					}
 					best = length
 					found = match{p, length, p - q}
 				}
@@ -193,7 +219,7 @@ func (f *finder) find(p, floor, best int) (found match) {
 		}
 		q -= f.back(q + at)
 	}
-	if f.dict != nil && tries > 0 {
+	if f.dict != nil && tries > 0 && !(f.loose && p-f.low >= f.far) {
 		return f.inDict(p, floor, tries, found, best)
 	}
 	return found
@@ -213,7 +239,7 @@ func (f *finder) inDict(p, floor, tries int, found match, best int) match {
 	} else {
 		q = int(d.mid.long[h-1<<midHashBits]) - 1
 	}
-	for ; q >= 0 && gap-q <= maxDistance && tries > 0; tries-- {
+	for ; q >= 0 && gap-q <= f.far && tries > 0; tries-- {
 		if length := commonIn(old, q, f.buf, p, f.end); length >= minMatch {
 			back := 0
 			for p-back > floor && q-back > 0 && old[q-back-1] == f.buf[p-back-1] {
@@ -242,7 +268,7 @@ func (f *finder) runBefore(p, q, floor int) bool {
 	if q < f.low || f.lost(q) || f.release < V1_9_2 && q < f.piece {
 		return false
 	}
-	return p-q <= maxDistance || f.release == V1_8_2 && floor == p
+	return p-q <= f.far || f.loose || f.release == V1_8_2 && floor == p
 }
 
 // miscount is the length of a match at p with q in Linux 3.11 to 4.10, SPEC-LINUX.md.

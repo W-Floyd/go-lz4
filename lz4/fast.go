@@ -9,7 +9,7 @@ import (
 	"sync"
 )
 
-// smallInput is the longest that gets the table of 8192 entries.
+// smallInput is the longest that gets the table with more entries.
 const smallInput = 65546
 
 const maxAcceleration = 65537
@@ -40,9 +40,10 @@ func (h entry) number(buf []byte, p int, shift uint) uint32 {
 }
 
 type fast struct {
-	table [8192]int32
+	table []int32 // a power of 2
 	entry entry
-	shift uint // the binary logarithm of the entries in use
+	shift uint // the binary logarithm of its length
+	far   int  // the largest distance
 
 	release Release
 	halved  bool // the lengths of r118 to r124 on 64-bit ARM
@@ -58,10 +59,11 @@ var fasts = sync.Pool{New: func() any { return new(fast) }}
 func (f *fast) set(v Version, small bool) {
 	r := v.Release.orLatest()
 	f.release = r
-	f.shift = 12
+	f.shift = uint(v.memoryUsage() - 2)
 	if small {
-		f.shift = 13
+		f.shift++
 	}
+	f.far = v.maxDistance()
 	useFive := v.Machine != LittleEndian32 && r >= R129 && (!small || r < V1_7_3)
 	f.entry = four
 	switch {
@@ -76,15 +78,19 @@ func (f *fast) set(v Version, small bool) {
 	}
 	f.fill = false
 	f.halved = v.Machine == ARM64 && r >= R118 && r < R125
-	clear(f.table[:1<<f.shift])
+	if size := 1 << f.shift; cap(f.table) < size {
+		f.table = make([]int32, size)
+	} else {
+		f.table = f.table[:size]
+		clear(f.table)
+	}
 }
 
 // hide makes entries that were never written, and all others, hold nothing. Without it
 // they hold position 0.
 func (f *fast) hide() {
-	table := f.table[:1<<f.shift]
-	for i := range table {
-		table[i] = -1
+	for i := range f.table {
+		f.table[i] = -1
 	}
 }
 
@@ -137,6 +143,9 @@ func (v Version) oneShot(src []byte) *fast {
 	if v.Machine == LittleEndian32 && !small {
 		f.hide()
 	}
+	if small && v.loose() {
+		f.far = maxDistance
+	}
 	return f
 }
 
@@ -164,7 +173,8 @@ func (f *fast) compress(dst []byte, b block, acceleration, limit int) ([]byte, b
 	if f.release < R118 {
 		gaps = 68
 	}
-	table, h, shift := &f.table, f.entry, f.shift
+	table, h, shift, far := f.table, f.entry, f.shift, f.far
+	mask := uint32(len(table) - 1)
 	written := b.start
 	end := func() ([]byte, bool) {
 		run := n - written
@@ -181,7 +191,7 @@ func (f *fast) compress(dst []byte, b block, acceleration, limit int) ([]byte, b
 		return end()
 	}
 
-	table[h.number(src, b.start, shift)&8191] = int32(b.start)
+	table[h.number(src, b.start, shift)&mask] = int32(b.start)
 	p := b.start + 1
 	for {
 		var q int
@@ -194,10 +204,10 @@ func (f *fast) compress(dst []byte, b block, acceleration, limit int) ([]byte, b
 			if next > last {
 				return end()
 			}
-			slot := &table[h.number(src, p, shift)&8191]
+			slot := &table[h.number(src, p, shift)&mask]
 			q = int(*slot)
 			*slot = int32(p)
-			if q >= low && p-q <= maxDistance && load32(src, q) == load32(src, p) {
+			if q >= low && p-q <= far && load32(src, q) == load32(src, p) {
 				break
 			}
 			p = next
@@ -250,21 +260,21 @@ func (f *fast) compress(dst []byte, b block, acceleration, limit int) ([]byte, b
 
 			before := -1
 			if f.release < V1_11_0 {
-				table[h.number(src, p-2, shift)&8191] = int32(p - 2)
+				table[h.number(src, p-2, shift)&mask] = int32(p - 2)
 			} else {
-				slot := &table[h.number(src, p-1, shift)&8191]
+				slot := &table[h.number(src, p-1, shift)&mask]
 				before = int(*slot) + 1
 				*slot = int32(p - 1)
 				if before == 0 || before < b.piece && before+8 > b.piece {
 					before = -1
 				}
 			}
-			slot := &table[h.number(src, p, shift)&8191]
+			slot := &table[h.number(src, p, shift)&mask]
 			q = int(*slot)
 			*slot = int32(p)
-			if before >= low && p-before <= maxDistance && load64(src, before) == load64(src, p) {
+			if before >= low && p-before <= far && load64(src, before) == load64(src, p) {
 				q = before
-			} else if q < low || p-q > maxDistance || load32(src, q) != load32(src, p) {
+			} else if q < low || p-q > far || load32(src, q) != load32(src, p) {
 				p++
 				break
 			}

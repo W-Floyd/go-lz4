@@ -31,7 +31,7 @@ func compressorsDestSize() (all []lz4test.Compressor) {
 		n := strconv.Itoa(size)
 		for _, m := range machines {
 			for _, r := range []Release{R129, V1_7_3, V1_8_2, V1_9_2, V1_9_3, V1_11_0} {
-				v := Version{r, m.machine}
+				v := Version{Release: r, Machine: m.machine}
 				add(r.tag()+"-"+m.name+"-"+n, m.program, []string{r.tag(), "destsize:" + n, "1"}, func(dst, src []byte) ([]byte, int) {
 					return v.CompressDestSize(dst, src, size)
 				})

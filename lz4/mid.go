@@ -20,6 +20,7 @@ type midTables struct {
 	release     Release
 	bigEndian   bool
 	dict        *StreamHC // that is referred to
+	far         int       // the largest distance
 }
 
 var midPool = sync.Pool{New: func() any { return new(midTables) }}
@@ -28,6 +29,7 @@ func (t *midTables) prepare(v Version) {
 	clear(t.short[:])
 	clear(t.long[:])
 	t.dict = nil
+	t.far = v.maxDistance()
 	t.release = v.Release.orLatest()
 	t.bigEndian = v.Machine == BigEndian64
 }
@@ -49,13 +51,13 @@ func (t *midTables) longSlot(p int) *int32  { return &t.long[t.longHash(p)] }
 
 // inDict is a match of p in the attached dictionary.
 func (t *midTables) inDict(p int) (length, distance int) {
-	if p-t.low >= 65527 {
+	if t.far >= 8 && p-t.low >= t.far-8 {
 		return 0, 0
 	}
 	d := t.dict
 	gap := p - t.low + len(d.history.buf) // the distance is this less the position
 	try := func(q int) int {
-		if q < 0 || gap-q > maxDistance {
+		if q < 0 || gap-q > t.far {
 			return 0
 		}
 		if n := commonIn(d.history.buf, q, t.buf, p, len(t.buf)-lastLiterals); n >= minMatch {
@@ -86,7 +88,7 @@ func (t *midTables) inDict(p int) (length, distance int) {
 }
 
 func (t *midTables) match(p, q int) (length int) {
-	if q < t.low || p-q > maxDistance || q >= p {
+	if q < t.low || p-q > t.far || q >= p {
 		return 0
 	}
 	end := len(t.buf) - lastLiterals

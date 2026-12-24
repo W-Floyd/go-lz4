@@ -32,7 +32,7 @@ func compressorsStream() (dicts, chains []lz4test.Compressor) {
 			if m.machine == BigEndian64 && r < R125 {
 				continue
 			}
-			v := Version{r, m.machine}
+			v := Version{Release: r, Machine: m.machine}
 			name := r.tag() + "-" + m.name + "-"
 			for _, a := range []int{1, 5} {
 				if a > 1 && r < R129 {

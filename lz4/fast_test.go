@@ -42,7 +42,7 @@ func compressorsFast() (all []lz4test.Compressor) {
 				all = append(all, lz4test.Compressor{
 					Name: r.tag() + "-" + m.name + "-" + strconv.Itoa(a),
 					Compress: func(dst, src []byte) []byte {
-						return Version{r, m.machine}.CompressFast(dst, src, a)
+						return Version{Release: r, Machine: m.machine}.CompressFast(dst, src, a)
 					},
 					Program: m.program,
 					Args:    []string{r.tag(), mode, strconv.Itoa(a)},

@@ -22,6 +22,15 @@ v := lz4.Version{Release: lz4.V1_9_4, Machine: lz4.LittleEndian32}
 out := v.CompressHC(nil, block, 9)
 ```
 
+Two settings that the library can be built with change its bytes, too. If they are not the
+default, `Version` has them, and `lz4frame` takes them from there:
+
+```go
+v := lz4.Version{Release: lz4.V1_9_4, MemoryUsage: 12, MaxDistance: 4096} // LZ4_MEMORY_USAGE, LZ4_DISTANCE_MAX
+```
+
+They are for the compressors only. Blocks do not tell them, and are read like any other.
+
 Releases on a line give the same bytes for one block at a time:
 
 | | |
@@ -75,6 +84,8 @@ unnoticed, so keep a checksum. To find the release and level, try them, and comp
 ## Missing
 
 - Releases before r116. The fast compressor of r44 to r115 has the output of r116.
+- [Rarer build settings](lz4/SPEC-BUILD.md): a job size for v1.11.0's workers, and two for big-endian
+  machines. Also `LZ4_DISTANCE_MAX` edited into the source of releases before v1.9.0.
 - LZ4K, LZ4KD, LZ5 and Lizard, which are other formats, and Apple's compressor (`bv41`).
 - Output that depends on what was in memory: v1.7.5 at levels 11 and 12, with history that is
   not directly before the block; a frame context that is used again, in v1.8.2 to v1.10.0;
@@ -89,7 +100,7 @@ later. The code here was written without access to their source, from descriptio
 ([fast](lz4/SPEC-FAST.md), with [dictionaries](lz4/SPEC-DICT.md) and
 [a given output size](lz4/SPEC-DESTSIZE.md); HC [levels 3 to 9](lz4/SPEC-HC.md),
 [1 and 2](lz4/SPEC-MID.md) and [10 to 12](lz4/SPEC-OPT.md), with
-[dictionaries](lz4/SPEC-HC-DICT.md); [Linux](lz4/SPEC-LINUX.md), [ZFS](lz4/SPEC-ZFS.md);
+[dictionaries](lz4/SPEC-HC-DICT.md); [build settings](lz4/SPEC-BUILD.md); [Linux](lz4/SPEC-LINUX.md), [ZFS](lz4/SPEC-ZFS.md);
 [frames and the program](lz4frame/SPEC.md)) and the formats ([block](lz4/FORMAT.md),
 [frame](lz4frame/FORMAT.md)), and compared with the originals as black boxes. The
 descriptions were a separate step before it: they come from reading the originals and from
@@ -112,6 +123,7 @@ LZ4_ORACLES=/path/to/oracles go test ./lz4 -run 'CompareHC/v1.9.2-9/' -v
 | `hc`, `hc-s390x` | LZ4 HC; release, mode, level |
 | `linux` | `2013`, `2017`, `zfs-old` or `zfs-new`, with `-32` for 32-bit machines; `fast` or `hc`; level |
 | `frame` | `LZ4F_compressFrame`, or with `chunks=` a series of updates; release, level, options |
+| `build`, `build-386`, `build-s390x` | libraries with other settings: `LZ4_MEMORY_USAGE`, `LZ4_DISTANCE_MAX` (0 is the default), `fast`, `hc` or `frame`, then the arguments of that program |
 | `cli/r116` to `cli/v1.11.1` | the program `lz4` itself |
 
 The tests show the modes and options. Programs for dictionaries get a record with it before

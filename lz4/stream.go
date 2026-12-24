@@ -136,7 +136,7 @@ func (s *Stream) Save(n int) { s.history.cut(max(0, n)) }
 
 func (s *Stream) slide() {
 	if n := int32(s.history.slide()); n > 0 {
-		table := s.fast.table[:1<<s.fast.shift]
+		table := s.fast.table
 		for i, p := range table {
 			table[i] = max(p-n, -1)
 		}
@@ -157,7 +157,7 @@ func (s *Stream) CompressLimit(dst, src []byte, acceleration int, apart bool, li
 		panic("lz4: input too long")
 	}
 	f, h := &s.fast, &s.history
-	if f.release >= V1_11_0 && h.size() == 0 && len(src) >= 1024 {
+	if f.release >= V1_11_0 && h.size() == 0 && len(src) >= 1<<s.version.memoryUsage()/16 {
 		s.Reset()
 	}
 	s.slide()

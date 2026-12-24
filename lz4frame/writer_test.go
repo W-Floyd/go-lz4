@@ -178,6 +178,36 @@ func compressors(dict string) (all []lz4test.Compressor) {
 	return all
 }
 
+// compressorsBuild are for libraries that were built with other settings.
+func compressorsBuild() (all []lz4test.Compressor) {
+	for _, r := range []lz4.Release{lz4.V1_9_0, lz4.V1_9_2, lz4.V1_10_0, lz4.V1_11_1} {
+		for _, b := range []struct{ usage, distance int }{{12, 0}, {17, 0}, {0, 1000}, {0, 32768}, {12, 4096}} {
+			for _, level := range []int{0, 2, 9, 11} {
+				for _, flags := range []string{"ind", "bs=5 csum", "chunks=5000,70000,f,200000"} {
+					args := strings.Fields(flags)
+					o, chunks := parse(args)
+					o.Level = level
+					o.Version = lz4.Version{Release: r, MemoryUsage: b.usage, MaxDistance: b.distance}
+					args = append([]string{strconv.Itoa(b.usage), strconv.Itoa(b.distance), "frame", tag(r), strconv.Itoa(level)}, args...)
+					all = append(all, lz4test.Compressor{
+						Name:     strings.Join(args, ","),
+						Compress: func(dst, src []byte) []byte { return o.run(dst, src, chunks) },
+						Program:  "build",
+						Args:     args,
+					})
+				}
+			}
+		}
+	}
+	return all
+}
+
+func TestCompareBuild(t *testing.T) {
+	lz4test.Compare(t, compressorsBuild(), func(seed, seeds int) []lz4test.Group {
+		return []lz4test.Group{{Name: "all", All: lz4test.Generate([]int{100, 5000, 65537, 140000, 300000}, seed, seeds)}}
+	})
+}
+
 // dictFile is one for the inputs of Generate.
 func dictFile(t *testing.T) string {
 	file := filepath.Join(t.TempDir(), "dict")
