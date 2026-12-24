@@ -178,14 +178,19 @@ func (e *encoder) forget(yes bool) {
 	}
 }
 
-// block appends a block of a frame.
-func (e *encoder) block(dst, src []byte, apart bool) []byte {
+// room is how long a block may get before it is stored instead.
+func (e *encoder) room(src []byte) int {
 	room := len(src) - 1
 	if e.release >= lz4.V1_11_0 {
 		room = max(room, 1)
 	}
+	return room
+}
+
+// block appends a block of a frame.
+func (e *encoder) block(dst, src []byte, apart bool) []byte {
 	at := len(dst)
-	dst, ok := e.compress(append(dst, 0, 0, 0, 0), src, apart, room)
+	dst, ok := e.compress(append(dst, 0, 0, 0, 0), src, apart, e.room(src))
 	if !ok {
 		return e.store(dst[:at], src)
 	}

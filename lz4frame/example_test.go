@@ -5,8 +5,11 @@ package lz4frame_test
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
+	"log"
+	"strings"
 
 	"github.com/W-Floyd/go-lz4/lz4"
 	"github.com/W-Floyd/go-lz4/lz4frame"
@@ -32,4 +35,18 @@ func Example() {
 	data, err := io.ReadAll(lz4frame.NewReader(&file))
 	fmt.Println(string(data), err)
 	// Output: Hello, world! <nil>
+}
+
+func ExampleSearch() {
+	src := []byte(strings.Repeat("what made this? ", 10000))
+	old := lz4frame.Program{Version: lz4.Version{Release: lz4.R124}, Level: 5, BlockSize: lz4frame.Block64K}
+	frame := old.Compress(nil, src)
+
+	search := lz4frame.Search{Limit: 1 << 30}
+	recipe, err := search.Find(context.Background(), bytes.NewReader(frame), int64(len(frame)))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(bytes.Equal(recipe.Compress(nil, src), frame))
+	// Output: true
 }

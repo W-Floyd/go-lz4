@@ -3,6 +3,11 @@
 
 package lz4
 
+import (
+	"context"
+	"slices"
+)
+
 // Stream compresses blocks that refer to a dictionary or to the blocks before them, as
 // LZ4_compress_fast_continue does. The decoder needs the same history, see
 // DecompressDict. SPEC-DICT.md describes it.
@@ -57,6 +62,14 @@ func (v Version) NewStream() *Stream {
 	s := &Stream{version: v}
 	s.Reset()
 	return s
+}
+
+// Clone returns a copy, which goes on by itself.
+func (s *Stream) Clone() *Stream {
+	c := *s
+	c.fast.table = slices.Clone(s.fast.table)
+	c.history.buf = slices.Clone(s.history.buf)
+	return &c
 }
 
 // Reset makes the Stream as new, like LZ4_resetStream and LZ4_initStream.
@@ -178,4 +191,15 @@ func (s *Stream) CompressLimit(dst, src []byte, acceleration int, apart bool, li
 		h.low = start
 	}
 	return dst, ok
+}
+
+// CompressesTo reports whether CompressLimit gives packed. If not, it mostly finds out
+// early, and leaves the Stream in no useful state but for Reset. It also gives up, and
+// returns false, when ctx is done.
+func (s *Stream) CompressesTo(ctx context.Context, packed, src []byte, acceleration int, apart bool, limit int) bool {
+	t := &target{ctx: ctx, want: packed}
+	s.fast.target = t
+	defer func() { s.fast.target = nil }()
+	out, ok := s.CompressLimit(nil, src, acceleration, apart, limit)
+	return ok && t.is(out)
 }

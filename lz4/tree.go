@@ -32,9 +32,14 @@ type matcher struct {
 var matchers = sync.Pool{New: func() any { return new(matcher) }}
 
 // search enters p and leaves the matches in t.found, each longer than the one before.
-func (t *matcher) search(p int) {
+func (t *matcher) search(p int) { t.searchTo(p, t.end) }
+
+// enter is search if the matches do not matter. How much longer than windowSize one is does
+// not matter to the tree, and to find out takes long in a long run of one byte.
+func (t *matcher) enter(p int) { t.searchTo(p, min(t.end, p+windowSize+1)) }
+
+func (t *matcher) searchTo(p, end int) {
 	buf := t.buf
-	end := t.end
 	t.found = t.found[:0]
 	t.next = p + 1
 	w := load32(buf, p)
@@ -80,7 +85,7 @@ func (t *matcher) piece(buf []byte, low int) {
 	t.buf, t.low = buf, low
 	t.end = len(buf) - lastLiterals
 	for t.tries > 0 && t.next <= len(buf)-t.margin {
-		t.search(t.next)
+		t.enter(t.next)
 	}
 	t.buf = nil
 }
@@ -106,7 +111,7 @@ func (t *matcher) compress(o *output, low int) bool {
 
 	search := func(p int) match {
 		for all && t.next < p {
-			t.search(t.next)
+			t.enter(t.next)
 		}
 		t.search(p)
 		if len(t.found) == 0 {
@@ -116,7 +121,7 @@ func (t *matcher) compress(o *output, low int) bool {
 	}
 
 	var path []match
-	for p := o.at + 1; p <= last; {
+	for p := o.at + 1; p <= last && !o.wrong; {
 		longest := search(p)
 		if longest.length == 0 {
 			p++

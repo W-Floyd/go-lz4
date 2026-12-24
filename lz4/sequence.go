@@ -90,6 +90,9 @@ type output struct {
 	fill    bool // take what fits of src, instead of failing
 	full    bool // a sequence was refused, and no other will be written
 	release Release
+
+	target *target // that dst must be, or nil
+	wrong  bool    // it is not, and full is set
 }
 
 func (o *output) limited(limit int) {
@@ -110,6 +113,9 @@ func (o *output) add(m match) {
 	}
 	o.dst = appendSequence(o.dst, o.src[o.at:m.start], m.length, m.distance)
 	o.at = m.end()
+	if o.target != nil && !o.target.begins(o.dst) {
+		o.wrong, o.full = true, true
+	}
 }
 
 // fit is "A given output size" of SPEC-HC-DICT.md. It returns the match to write, if any.
@@ -137,6 +143,9 @@ func (o *output) fit(m match) (match, bool) {
 
 // end writes the last run. It returns false if there is not enough room.
 func (o *output) end() ([]byte, bool) {
+	if o.wrong {
+		return o.dst, false
+	}
 	run := len(o.src) - o.at
 	if o.limit != noLimit {
 		if o.full && !o.fill {

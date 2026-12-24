@@ -165,6 +165,9 @@ func (f *finder) find(p, floor, best int) (found match) {
 			if length > best {
 				best = length
 				found = match{p - back, length, p - q}
+				if best >= f.end-floor {
+					return found // none is longer
+				}
 				tie = true
 			}
 			if tie && f.sparse && q+length <= p {

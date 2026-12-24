@@ -50,6 +50,8 @@ type fast struct {
 
 	fill bool // with a limit, take what fits of the input
 	used int  // of buf, then
+
+	target *target
 }
 
 var fasts = sync.Pool{New: func() any { return new(fast) }}
@@ -64,26 +66,36 @@ func (f *fast) set(v Version, small bool) {
 		f.shift++
 	}
 	f.far = v.maxDistance()
-	useFive := v.Machine != LittleEndian32 && r >= R129 && (!small || r < V1_7_3)
-	f.entry = four
-	switch {
-	case v.Machine != BigEndian64 && useFive:
-		f.entry = five
-	case v.Machine == BigEndian64 && !useFive:
-		f.entry = fourBig
-	case v.Machine == BigEndian64 && r < V1_7_3:
-		f.entry = fiveBigOld
-	case v.Machine == BigEndian64:
-		f.entry = fiveBig
-	}
+	f.entry = v.entry(small)
 	f.fill = false
-	f.halved = v.Machine == ARM64 && r >= R118 && r < R125
+	f.halved = v.halved()
 	if size := 1 << f.shift; cap(f.table) < size {
 		f.table = make([]int32, size)
 	} else {
 		f.table = f.table[:size]
 		clear(f.table)
 	}
+}
+
+func (v Version) entry(small bool) entry {
+	r := v.Release.orLatest()
+	useFive := v.Machine != LittleEndian32 && r >= R129 && (!small || r < V1_7_3)
+	switch {
+	case v.Machine != BigEndian64 && useFive:
+		return five
+	case v.Machine != BigEndian64:
+		return four
+	case !useFive:
+		return fourBig
+	case r < V1_7_3:
+		return fiveBigOld
+	}
+	return fiveBig
+}
+
+func (v Version) halved() bool {
+	r := v.Release.orLatest()
+	return v.Machine == ARM64 && r >= R118 && r < R125
 }
 
 // hide makes entries that were never written, and all others, hold nothing. Without it
@@ -252,6 +264,9 @@ func (f *fast) compress(dst []byte, b block, acceleration, limit int) ([]byte, b
 				}
 			}
 			dst = appendSequence(dst, src[written:p], length, p-q)
+			if f.target != nil && !f.target.begins(dst[from:]) {
+				return dst[:from], false
+			}
 			p += length
 			written = p
 			if p >= n-11 {

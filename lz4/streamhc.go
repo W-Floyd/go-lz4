@@ -3,6 +3,11 @@
 
 package lz4
 
+import (
+	"context"
+	"slices"
+)
+
 // StreamHC is a Stream for LZ4 HC, as LZ4_compress_HC_continue. SPEC-HC-DICT.md
 // describes it.
 //
@@ -39,6 +44,26 @@ func (v Version) NewStreamHC(level int) *StreamHC {
 	}
 	s.Reset()
 	return s
+}
+
+// Clone returns a copy, which goes on by itself. An attached dictionary is shared.
+func (s *StreamHC) Clone() *StreamHC {
+	c := *s
+	c.history.buf = slices.Clone(s.history.buf)
+	switch {
+	case s.mid != nil:
+		mid := *s.mid
+		c.mid = &mid
+	case s.tree != nil:
+		tree := *s.tree
+		tree.found = nil
+		c.tree = &tree
+	default:
+		finder := *s.finder
+		finder.path = nil
+		c.finder = &finder
+	}
+	return &c
 }
 
 // FavorDecompressionSpeed is LZ4_favorDecompressionSpeed, which v1.8.2 added. It
@@ -147,6 +172,19 @@ func (s *StreamHC) Compress(dst, src []byte, apart bool) []byte {
 // CompressLimit is Compress for a limited size of the output. If that is too small it
 // returns dst as it was and false. The block is part of the history even so.
 func (s *StreamHC) CompressLimit(dst, src []byte, apart bool, limit int) ([]byte, bool) {
+	return s.compress(dst, src, apart, limit, nil)
+}
+
+// CompressesTo reports whether CompressLimit gives packed. If not, it mostly finds out
+// early, and leaves the StreamHC in no useful state but for Reset. It also gives up, and
+// returns false, when ctx is done.
+func (s *StreamHC) CompressesTo(ctx context.Context, packed, src []byte, apart bool, limit int) bool {
+	t := &target{ctx: ctx, want: packed}
+	out, ok := s.compress(nil, src, apart, limit, t)
+	return ok && t.is(out)
+}
+
+func (s *StreamHC) compress(dst, src []byte, apart bool, limit int, t *target) ([]byte, bool) {
 	if len(src) > maxInput-slideAt {
 		panic("lz4: input too long")
 	}
@@ -193,7 +231,7 @@ func (s *StreamHC) CompressLimit(dst, src []byte, apart bool, limit int) ([]byte
 	}
 	h.buf = append(h.buf, src...)
 
-	o := output{src: h.buf, at: start, dst: dst, limit: noLimit, release: release}
+	o := output{src: h.buf, at: start, dst: dst, limit: noLimit, release: release, target: t}
 	if limit < Bound(len(src)) {
 		o.limited(limit)
 	}

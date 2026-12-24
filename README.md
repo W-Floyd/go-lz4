@@ -79,7 +79,30 @@ block, err := lz4.DecompressDict(nil, out, dict, 1<<20)
 ```
 
 A block does not say what made it, nor what dictionary it needs. A wrong one may go
-unnoticed, so keep a checksum. To find the release and level, try them, and compare.
+unnoticed, so keep a checksum.
+
+## What made it
+
+`Search` finds what writes exactly the same bytes, by trying all that differ:
+
+```go
+recipe, err := lz4frame.Search{Limit: 1 << 30}.Find(ctx, file, size) // lz4.ErrNotFound if nothing does
+again := recipe.Compress(nil, content)                              // the same file
+
+encoders, err := lz4.Search{}.Find(ctx, lz4.Pair{Packed: packed, Plain: block}) // all that do
+```
+
+It takes frames with independent or linked blocks, and legacy ones with or without the size
+that Linux appends. A `Recipe` has the header as it is, and apart from that the release,
+machine, level and acceleration.
+
+Often several releases fit. Any of them rebuilds the data, so the one given need not be the
+one that made it. For frames it is always the first in the order of `lz4.Encoders`, where
+older releases come first, so that later ones do not change the choice. `Encoder.Same` has
+those that never differ.
+
+Dictionaries, other build settings, `--favor-decSpeed`, and acceleration above 65 (unless
+`MaxAcceleration` is higher) are not tried.
 
 ## Missing
 
